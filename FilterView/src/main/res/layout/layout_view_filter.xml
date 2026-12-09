@@ -1,18 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+<!-- 根用 merge：inflate(..., this, true) 时少一层 FrameLayout 嵌套。
+     文字/颜色/字号/背景/内边距全部由 AbsFilterView.applyTriggerStyle() 设置，
+     XML 不再提供第二套样式来源。 -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
 
     <TextView
         android:id="@+id/tv_trigger"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="筛选"
-        android:textSize="14sp"
-        android:textColor="@color/qf_text_primary"
         android:gravity="center"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="8dp"
         android:clickable="true"
         android:focusable="true" />
-</FrameLayout>
+
+</merge>

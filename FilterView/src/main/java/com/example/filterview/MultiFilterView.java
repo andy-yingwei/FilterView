@@ -1,501 +1,183 @@
 package com.example.filterview;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.Space;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.google.android.material.bottomsheet.BottomSheetBehavior;
-import com.google.android.material.bottomsheet.BottomSheetDialog;
-
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
-public class MultiFilterView extends FrameLayout {
+import com.example.filterview.FilterModels.FilterGroup;
+import com.example.filterview.FilterModels.FilterOption;
+import com.example.filterview.FilterModels.GroupResult;
 
-    // ======================== 回调 ========================
+import static com.example.filterview.FilterModels.NO_SELECTION;
 
-    public static class GroupResult {
-        public final String groupTitle;
-        public final QuickFilterView.FilterOption option;
-
-        public GroupResult(String groupTitle, QuickFilterView.FilterOption option) {
-            this.groupTitle = groupTitle;
-            this.option = option;
-        }
-
-        @Override
-        public String toString() {
-            return "GroupResult{group='" + groupTitle + "', option=" + option.text + "(" + option.value + ")}";
-        }
-    }
+/**
+ * 多分组单选：每组至多一项。
+ * - 点选项只改弹窗内临时态，不关闭、不回调
+ * - 重置：清空本次弹窗的选择（不提交）
+ * - 确定：提交并触发回调
+ * - 关闭按钮 / 返回键 / 点外部 / 下滑手势：丢弃本次修改
+ * - 触发按钮角标 = 已选中的分组数
+ */
+public class MultiFilterView extends AbsFilterView {
 
     public interface OnOptionsSelectedListener {
         void onOptionsSelected(List<GroupResult> results);
     }
 
-    // ======================== 成员变量 ========================
-
-    private MultiFilterConfig mConfig;
-    private TextView tvTrigger;
-    private BottomSheetDialog sheetDialog;
-    private List<QuickFilterView.FilterGroup> mGroups = new ArrayList<>();
-    private List<Integer> mSelectedPositions = new ArrayList<>();
     private OnOptionsSelectedListener mListener;
 
-    // ======================== 构造 ========================
-
-    public MultiFilterView(@NonNull Context context) { super(context); init(context); }
-    public MultiFilterView(@NonNull Context context, @Nullable AttributeSet attrs) { super(context, attrs); init(context); }
-    public MultiFilterView(@NonNull Context context, @Nullable AttributeSet attrs, int defStyleAttr) { super(context, attrs, defStyleAttr); init(context); }
-
-    // ======================== 初始化 ========================
-
-    private void init(Context context) {
-        mConfig = MultiFilterConfig.builder().build();
-        LayoutInflater.from(context).inflate(R.layout.layout_view_filter, this, true);
-        tvTrigger = findViewById(R.id.tv_trigger);
-        applyTriggerStyle();
-        tvTrigger.setOnClickListener(v -> showFilterSheet());
+    public MultiFilterView(@NonNull Context context) {
+        super(context);
     }
 
-    // ======================== 对外 API ========================
-
-    public void applyConfig(@NonNull MultiFilterConfig config) {
-        mConfig = config;
-        applyTriggerStyle();
+    public MultiFilterView(@NonNull Context context, @Nullable AttributeSet attrs) {
+        super(context, attrs);
     }
 
-    public void setFilterGroup(@NonNull QuickFilterView.FilterGroup group) {
-        mGroups.clear();
-        mGroups.add(group);
-        initSelectedPositions();
-    }
-
-    public void setFilterGroup(String groupTitle, java.util.Map<String, ?> map) {
-        QuickFilterView.FilterGroup group = new QuickFilterView.FilterGroup(groupTitle);
-        if (map != null) {
-            for (java.util.Map.Entry<String, ?> entry : map.entrySet()) {
-                group.addOption(entry.getKey(), entry.getValue());
-            }
-        }
-        mGroups.clear();
-        mGroups.add(group);
-        initSelectedPositions();
-    }
-
-    public void setFilterGroup(String groupTitle, String[] texts, Object[] values) {
-        QuickFilterView.FilterGroup group = new QuickFilterView.FilterGroup(groupTitle);
-        if (texts != null && values != null) {
-            int count = Math.min(texts.length, values.length);
-            for (int i = 0; i < count; i++) {
-                group.addOption(texts[i], values[i]);
-            }
-        }
-        mGroups.clear();
-        mGroups.add(group);
-        initSelectedPositions();
-    }
-
-    public void setFilterGroups(@NonNull List<QuickFilterView.FilterGroup> groups) {
-        mGroups.clear();
-        mGroups.addAll(groups);
-        initSelectedPositions();
-    }
-
-    private void initSelectedPositions() {
-        mSelectedPositions.clear();
-        for (int i = 0; i < mGroups.size(); i++) {
-            mSelectedPositions.add(-1);
-        }
-        updateTriggerText();
-    }
-
-    /**
-     * 设置指定分组的默认选中项
-     * @param groupIndex 分组下标（从0开始）
-     * @param position 选项下标（-1=不选中，0=第一个）
-     */
-    public void setSelectedPosition(int groupIndex, int position) {
-        if (groupIndex < 0 || groupIndex >= mSelectedPositions.size()) return;
-        if (position < -1) position = -1;
-        mSelectedPositions.set(groupIndex, position);
-        updateTriggerText();
-    }
-
-    /**
-     * 批量设置默认选中（数组长度需和 groups 数量一致）
-     * 例：setDefaultSelections(0, 0, 0, 0) → 每组都选第一个
-     */
-    public void setDefaultSelections(int... positions) {
-        if (mSelectedPositions.isEmpty()) return;
-        for (int i = 0; i < positions.length && i < mSelectedPositions.size(); i++) {
-            mSelectedPositions.set(i, Math.max(positions[i], -1));
-        }
-        updateTriggerText();
+    public MultiFilterView(@NonNull Context context, @Nullable AttributeSet attrs, int defStyleAttr) {
+        super(context, attrs, defStyleAttr);
     }
 
     public void setOnOptionsSelectedListener(OnOptionsSelectedListener listener) {
         mListener = listener;
     }
 
-    // ======================== 触发按钮样式 ========================
+    /**
+     * 一键：所有分组都默认选中第一个选项，不用关心分组数量、不用手写 (0, 0, 0, ...)。
 
-    private void applyTriggerStyle() {
-        if (tvTrigger == null) return;
-        tvTrigger.setText(mConfig.triggerText);
-        tvTrigger.setTextColor(getResources().getColor(mConfig.triggerTextColor));
-        tvTrigger.setTextSize(TypedValue.COMPLEX_UNIT_SP, mConfig.triggerTextSizeSp);
+     * 设置的是已提交态：角标立刻显示已选分组数，打开弹窗时各组第一项高亮，
+     * 点 X / 返回键 / 下滑关闭后回到这个状态（不是回到"全部未选"）。
+     * 空分组会被基类自动记为未选中，不会越界。
 
-        GradientDrawable triggerBg = new GradientDrawable();
-        triggerBg.setColor(getResources().getColor(mConfig.triggerBgColor));
-        triggerBg.setCornerRadius(dp2px(mConfig.triggerCornerRadiusDp));
-        tvTrigger.setBackground(triggerBg);
-
-        if (mConfig.triggerAutoAdjustHeight) {
-            tvTrigger.setPadding(dp2px(mConfig.optionPaddingHorizontalDp), dp2px(mConfig.optionPaddingVerticalDp), dp2px(mConfig.optionPaddingHorizontalDp), dp2px(mConfig.optionPaddingVerticalDp));
-            tvTrigger.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
-        } else {
-            tvTrigger.setPadding(dp2px(16), dp2px(8), dp2px(16), dp2px(8));
-            tvTrigger.getLayoutParams().height = dp2px(mConfig.triggerFixedHeightDp);
-        }
-        tvTrigger.requestLayout();
-        updateTriggerText();
+     * 必须在 setFilterGroups() / setFilterGroup() 之后调用，
+     * 否则分组数为 0，设置会被随后的数据重置覆盖。
+     */
+    public void setDefaultSelections() {
+        // new int[n] 元素全为 0；基类逐组校验 0 < options.size()，空组自动降级为 NO_SELECTION
+        setSelectedPositions(new int[mGroups.size()]);
     }
 
-    private void updateTriggerText() {
-        if (tvTrigger == null) return;
-        int totalSelected = getTotalSelectedCount();
-        if (totalSelected > 0 && mConfig.triggerShowSelectedCount) {
-            tvTrigger.setText(mConfig.triggerText + String.format(mConfig.triggerCountFormat, totalSelected));
-        } else {
-            tvTrigger.setText(mConfig.triggerText);
-        }
+    /** 逐组指定下标；-1 或越界值表示该组未选中。例：setDefaultSelections(0, -1, 2) */
+    public void setDefaultSelections(int... positions) {
+        setSelectedPositions(positions);
     }
 
-    private int getTotalSelectedCount() {
-        int count = 0;
-        for (int pos : mSelectedPositions) {
-            if (pos >= 0) count++;
+    @Override
+    protected CharSequence getTriggerText() {
+        int selectedGroups = 0;
+        for (int p : mCommitted) {
+            if (p != NO_SELECTION) selectedGroups++;
         }
-        return count;
+        if (selectedGroups > 0 && mConfig.triggerShowSelectedGroupCount) {
+            return mConfig.triggerText + String.format(
+                    Locale.getDefault(), mConfig.triggerSelectedGroupCountFormat, selectedGroups);
+        }
+        return mConfig.triggerText;
     }
 
-    // ======================== 弹窗 ========================
-
-    public void showFilterSheet() {
-        if (mGroups.isEmpty()) return;
-        boolean hasOptions = false;
-        for (QuickFilterView.FilterGroup g : mGroups) {
-            if (!g.options.isEmpty()) { hasOptions = true; break; }
-        }
-        if (!hasOptions) return;
-
-        if (sheetDialog == null) initBottomSheet();
-
-        if (!sheetDialog.isShowing()) {
-            buildGroups();
-            if (mConfig.sheetHeightMode == MultiFilterConfig.SHEET_HEIGHT_ADAPTIVE) {
-                applyAdaptiveHeight();
-            } else {
-                applyFixedPercentHeight();
-            }
-            sheetDialog.show();
-        }
-    }
-
-    private void initBottomSheet() {
-        sheetDialog = new BottomSheetDialog(getContext(), R.style.ThemeOverlay_Filter);
-        sheetDialog.setContentView(R.layout.layout_filter_sheet);
-
-        ImageView ivClose = sheetDialog.findViewById(R.id.iv_close);
-        if (ivClose != null) {
-            ivClose.setColorFilter(getResources().getColor(mConfig.closeIconColor));
-            ViewGroup.LayoutParams closeParams = ivClose.getLayoutParams();
-            closeParams.width = dp2px(mConfig.closeIconSizeDp);
-            closeParams.height = dp2px(mConfig.closeIconSizeDp);
-            ivClose.setLayoutParams(closeParams);
-            ivClose.setOnClickListener(v -> sheetDialog.dismiss());
-        }
-
-        View sheetRoot = sheetDialog.findViewById(R.id.sheet_root);
-        if (sheetRoot != null) {
-            GradientDrawable sheetBg = new GradientDrawable();
-            sheetBg.setColor(getResources().getColor(mConfig.sheetBgColor));
-            sheetBg.setCornerRadii(new float[]{
-                    dp2px(mConfig.sheetTopCornerRadiusDp), dp2px(mConfig.sheetTopCornerRadiusDp),
-                    dp2px(mConfig.sheetTopCornerRadiusDp), dp2px(mConfig.sheetTopCornerRadiusDp),
-                    0, 0, 0, 0
-            });
-            sheetRoot.setBackground(sheetBg);
-        }
-
-        sheetDialog.setCancelable(false);
-        sheetDialog.setCanceledOnTouchOutside(false);
-    }
-
-    private void buildGroups() {
-        LinearLayout container = sheetDialog.findViewById(R.id.container_filters);
-        if (container == null) return;
-        container.removeAllViews();
-
-        for (int groupIndex = 0; groupIndex < mGroups.size(); groupIndex++) {
-            QuickFilterView.FilterGroup group = mGroups.get(groupIndex);
-
-            if (groupIndex > 0) {
-                Space space = new Space(getContext());
-                space.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp2px(mConfig.groupSpacingDp)));
-                container.addView(space);
-            }
-
-            TextView tvTitle = new TextView(getContext());
-            tvTitle.setText(group.title);
-            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, mConfig.groupTitleTextSizeSp);
-            tvTitle.setTextColor(getResources().getColor(mConfig.groupTitleTextColor));
-            tvTitle.setPadding(0, 0, 0, dp2px(mConfig.groupTitlePaddingBottomDp));
-            container.addView(tvTitle);
-
-            if (mConfig.optionColumnCount <= 0) {
-                buildAutoColumnOptions(container, groupIndex, group);
-            } else {
-                buildFixedColumnOptions(container, groupIndex, group);
-            }
-        }
-
-        setupButtonBar(container);
-    }
-
-    private void setupButtonBar(LinearLayout parentContainer) {
-        LinearLayout buttonBar = new LinearLayout(getContext());
-        buttonBar.setOrientation(LinearLayout.HORIZONTAL);
-        buttonBar.setGravity(Gravity.CENTER_VERTICAL);
-        buttonBar.setPadding(dp2px(mConfig.buttonBarPaddingDp), dp2px(mConfig.buttonBarPaddingDp), dp2px(mConfig.buttonBarPaddingDp), dp2px(mConfig.buttonBarPaddingDp));
-
-        if (mConfig.buttonBarDividerColor != android.R.color.transparent) {
+    @Override
+    protected void addBottomContent(LinearLayout container) {
+        int dividerColor = color(mConfig.buttonBarDividerColor);
+        if (dividerColor != Color.TRANSPARENT) {
             View divider = new View(getContext());
-            divider.setBackgroundColor(getResources().getColor(mConfig.buttonBarDividerColor));
-            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp2px(1));
-            dividerParams.setMargins(0, 0, 0, dp2px(mConfig.buttonBarPaddingDp));
-            parentContainer.addView(divider, dividerParams);
+            divider.setBackgroundColor(dividerColor);
+            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp2px(1));
+            dp.bottomMargin = dp2px(mConfig.buttonBarPaddingDp);
+            container.addView(divider, dp);
         }
+
+        LinearLayout bar = new LinearLayout(getContext());
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = dp2px(mConfig.buttonBarPaddingDp);
+        bar.setPadding(pad, pad, pad, pad);
 
         if (mConfig.resetButtonVisible) {
-            Button btnReset = new Button(getContext(), null, 0);
-            btnReset.setText(mConfig.resetButtonText);
-            btnReset.setTextColor(getResources().getColor(mConfig.resetTextColor));
-            btnReset.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-            btnReset.setGravity(Gravity.CENTER);
-            btnReset.setIncludeFontPadding(false);
-            btnReset.setMinWidth(0);
-            btnReset.setMinHeight(0);
-            btnReset.setPadding(0, 0, 0, 0);
-
-            GradientDrawable resetBg = new GradientDrawable();
-            resetBg.setColor(mConfig.resetBgColor != android.R.color.transparent ? getResources().getColor(mConfig.resetBgColor) : android.graphics.Color.TRANSPARENT);
-            resetBg.setCornerRadius(dp2px(mConfig.resetCornerRadiusDp));
-            btnReset.setBackground(resetBg);
-
-            LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(0, dp2px(mConfig.resetButtonHeightDp), 1f);
-            resetParams.rightMargin = dp2px(8);
-            btnReset.setLayoutParams(resetParams);
-            btnReset.setOnClickListener(v -> handleReset());
-            buttonBar.addView(btnReset);
+            Button reset = createButton(
+                    mConfig.resetButtonText,
+                    mConfig.resetTextColor,
+                    mConfig.resetBgColor,
+                    mConfig.resetCornerRadiusDp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, dp2px(mConfig.resetButtonHeightDp), 1f);
+            lp.rightMargin = dp2px(mConfig.buttonBarGapDp);
+            reset.setLayoutParams(lp);
+            reset.setOnClickListener(v -> resetPending());
+            bar.addView(reset);
         }
 
-        Button btnConfirm = new Button(getContext(), null, 0);
-        btnConfirm.setText(mConfig.confirmButtonText);
-        btnConfirm.setTextColor(getResources().getColor(mConfig.confirmTextColor));
-        btnConfirm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        btnConfirm.setGravity(Gravity.CENTER);
-        btnConfirm.setIncludeFontPadding(false);
-        btnConfirm.setMinWidth(0);
-        btnConfirm.setMinHeight(0);
-        btnConfirm.setPadding(0, 0, 0, 0);
-
-        GradientDrawable confirmBg = new GradientDrawable();
-        confirmBg.setColor(getResources().getColor(mConfig.confirmBgColor));
-        confirmBg.setCornerRadius(dp2px(mConfig.confirmCornerRadiusDp));
-        btnConfirm.setBackground(confirmBg);
-
-        int confirmWeight = mConfig.resetButtonVisible ? 1 : 2;
-        LinearLayout.LayoutParams confirmParams = new LinearLayout.LayoutParams(0, dp2px(mConfig.confirmButtonHeightDp), confirmWeight);
-        btnConfirm.setLayoutParams(confirmParams);
-        btnConfirm.setOnClickListener(v -> handleConfirm());
-        buttonBar.addView(btnConfirm);
-
-        parentContainer.addView(buttonBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    }
-
-    private void buildAutoColumnOptions(LinearLayout container, int groupIndex, QuickFilterView.FilterGroup group) {
-        FlowLayout flowLayout = new FlowLayout(getContext());
-        flowLayout.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        int spacing = dp2px(mConfig.optionSpacingDp);
-
-        for (int i = 0; i < group.options.size(); i++) {
-            final int gIndex = groupIndex;
-            final int position = i;
-            QuickFilterView.FilterOption option = group.options.get(i);
-            boolean isSelected = (mSelectedPositions.get(gIndex) == position);
-            TextView tv = createOptionView(option, isSelected);
-            MarginLayoutParams params = new MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            params.setMargins(spacing, spacing, 0, 0);
-            tv.setLayoutParams(params);
-            tv.setOnClickListener(v -> handleOptionClick(gIndex, position));
-            flowLayout.addView(tv);
-        }
-        container.addView(flowLayout);
-    }
-
-    private void buildFixedColumnOptions(LinearLayout container, int groupIndex, QuickFilterView.FilterGroup group) {
-        int columnCount = mConfig.optionColumnCount;
-        int gap = dp2px(mConfig.optionFixedColumnGapDp);
-        LinearLayout currentRow = null;
-
-        for (int i = 0; i < group.options.size(); i++) {
-            final int gIndex = groupIndex;
-            final int position = i;
-            QuickFilterView.FilterOption option = group.options.get(i);
-
-            if (i % columnCount == 0) {
-                currentRow = new LinearLayout(getContext());
-                currentRow.setOrientation(LinearLayout.HORIZONTAL);
-                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (i > 0) rowParams.topMargin = gap;
-                container.addView(currentRow, rowParams);
+        Button confirm = createButton(
+                mConfig.confirmButtonText,
+                mConfig.confirmTextColor,
+                mConfig.confirmBgColor,
+                mConfig.confirmCornerRadiusDp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, dp2px(mConfig.confirmButtonHeightDp),
+                mConfig.resetButtonVisible ? 1f : 2f);
+        confirm.setLayoutParams(lp);
+        confirm.setOnClickListener(v -> {
+            commitPending();
+            updateTriggerText();
+            if (mListener != null) {
+                mListener.onOptionsSelected(buildResults());
             }
-
-            boolean isSelected = (mSelectedPositions.get(gIndex) == position);
-            TextView tv = createOptionView(option, isSelected);
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i % columnCount < columnCount - 1) itemParams.rightMargin = gap;
-            tv.setLayoutParams(itemParams);
-            tv.setOnClickListener(v -> handleOptionClick(gIndex, position));
-            currentRow.addView(tv);
-        }
-    }
-
-    private TextView createOptionView(QuickFilterView.FilterOption option, boolean isSelected) {
-        TextView tv = new TextView(getContext());
-        tv.setText(option.text);
-        tv.setGravity(Gravity.CENTER);
-        tv.setSingleLine(true);
-        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, mConfig.optionTextSizeSp);
-        tv.setPadding(dp2px(mConfig.optionPaddingHorizontalDp), dp2px(mConfig.optionPaddingVerticalDp), dp2px(mConfig.optionPaddingHorizontalDp), dp2px(mConfig.optionPaddingVerticalDp));
-        tv.setBackground(createOptionBackground());
-        tv.setTextColor(createOptionTextColor());
-        tv.setSelected(isSelected);
-        return tv;
-    }
-
-    private StateListDrawable createOptionBackground() {
-        StateListDrawable sld = new StateListDrawable();
-        GradientDrawable selected = new GradientDrawable();
-        selected.setColor(getResources().getColor(mConfig.optionBgSelected));
-        selected.setCornerRadius(dp2px(mConfig.optionCornerRadiusDp));
-        sld.addState(new int[]{android.R.attr.state_selected}, selected);
-        GradientDrawable normal = new GradientDrawable();
-        normal.setColor(getResources().getColor(mConfig.optionBgNormal));
-        normal.setCornerRadius(dp2px(mConfig.optionCornerRadiusDp));
-        sld.addState(new int[]{}, normal);
-        return sld;
-    }
-
-    private ColorStateList createOptionTextColor() {
-        return new ColorStateList(
-                new int[][]{new int[]{android.R.attr.state_selected}, new int[]{}},
-                new int[]{getResources().getColor(mConfig.optionTextColorSelected), getResources().getColor(mConfig.optionTextColorNormal)}
-        );
-    }
-
-    // ① handleOptionClick：已选中的不处理
-    private void handleOptionClick(int groupIndex, int position) {
-        int currentSelected = mSelectedPositions.get(groupIndex);
-        if (currentSelected == position) return;
-        mSelectedPositions.set(groupIndex, position);
-        refreshOptionsUI();
-        updateTriggerText();
-    }
-
-    private void refreshOptionsUI() {
-        LinearLayout container = sheetDialog.findViewById(R.id.container_filters);
-        if (container == null) return;
-        buildGroups();
-    }
-
-    // ② handleReset：重置回第一个（而不是 -1）
-    private void handleReset() {
-        for (int i = 0; i < mSelectedPositions.size(); i++) {
-            mSelectedPositions.set(i, 0);
-        }
-        refreshOptionsUI();
-        updateTriggerText();
-    }
-
-    private void handleConfirm() {
-        List<GroupResult> results = new ArrayList<>();
-        for (int gi = 0; gi < mGroups.size(); gi++) {
-            int pos = mSelectedPositions.get(gi);
-            if (pos >= 0 && pos < mGroups.get(gi).options.size()) {
-                results.add(new GroupResult(mGroups.get(gi).title, mGroups.get(gi).options.get(pos)));
-            }
-        }
-        if (mListener != null) mListener.onOptionsSelected(results);
-        if (sheetDialog != null) sheetDialog.dismiss();
-    }
-
-    private void applyAdaptiveHeight() {
-        View containerFilters = sheetDialog.findViewById(R.id.container_filters);
-        if (containerFilters == null) return;
-        containerFilters.post(() -> {
-            int screenHeight = getResources().getDisplayMetrics().heightPixels;
-            int defaultPeekHeight = (int) (screenHeight * (mConfig.peekHeightPercent / 100f));
-            int contentHeight = containerFilters.getMeasuredHeight();
-            int titleBarHeight = dp2px(50);
-            int totalContentHeight = contentHeight + titleBarHeight + dp2px(16);
-            BottomSheetBehavior<?> behavior = sheetDialog.getBehavior();
-            if (totalContentHeight < defaultPeekHeight) {
-                behavior.setPeekHeight(totalContentHeight);
-                behavior.setFitToContents(true);
-                behavior.setDraggable(false);
-            } else {
-                if (mConfig.sheetExpandMode == MultiFilterConfig.SHEET_EXPAND_FULL) {
-                    behavior.setFitToContents(true);
-                    behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
-                } else {
-                    behavior.setPeekHeight(defaultPeekHeight);
-                    behavior.setFitToContents(false);
-                }
-                behavior.setDraggable(true);
-            }
+            dismissSheet();
         });
+        bar.addView(confirm);
+
+        container.addView(bar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
-    private void applyFixedPercentHeight() {
-        int screenHeight = getResources().getDisplayMetrics().heightPixels;
-        int peekHeight = (int) (screenHeight * (mConfig.peekHeightPercent / 100f));
-        BottomSheetBehavior<?> behavior = sheetDialog.getBehavior();
-        behavior.setPeekHeight(peekHeight);
-        behavior.setFitToContents(false);
-        behavior.setDraggable(true);
+    /** 全量回传，与分组等长，调用方可以按 groupIndex 直接对号入座 */
+    private List<GroupResult> buildResults() {
+        List<GroupResult> results = new ArrayList<>(mGroups.size());
+        for (int gi = 0; gi < mGroups.size(); gi++) {
+            FilterGroup g = mGroups.get(gi);
+            int pos = mCommitted[gi];
+            FilterOption option = (pos >= 0 && pos < g.options.size()) ? g.options.get(pos) : null;
+            results.add(new GroupResult(
+                    gi, g.title, option == null ? NO_SELECTION : pos, option));
+        }
+        return results;
     }
 
-    private int dp2px(float dp) {
-        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, getResources().getDisplayMetrics());
+    /**
+     * defStyleAttr 传 0 是为了绕开主题给 Button 附加的默认 background / 阴影，
+     * 让代码设置的 GradientDrawable 成为唯一背景来源。
+     */
+    private Button createButton(String text, int textColorRes, int bgColorRes,
+                                float cornerRadiusDp) {
+        Button b = new Button(getContext(), null, 0);
+        b.setText(text);
+        b.setTextColor(color(textColorRes));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, mConfig.buttonTextSizeSp);
+        b.setGravity(Gravity.CENTER);
+        b.setIncludeFontPadding(false);
+        b.setMinWidth(0);
+        b.setMinHeight(0);
+        b.setPadding(0, 0, 0, 0);
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color(bgColorRes));
+        bg.setCornerRadius(dp2px(cornerRadiusDp));
+        b.setBackground(bg);
+        return b;
     }
 }
+
